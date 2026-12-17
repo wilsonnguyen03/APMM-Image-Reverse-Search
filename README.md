@@ -6,15 +6,19 @@ Part of the **TruthLens** capstone project. Takes an input image and produces a 
 
 ## What It Does
 
-1. Hashes the input image (SHA-256) — this becomes the root ID
-2. Runs reverse image search via Google Lens (SerpAPI) to find where the image appears online
-3. Crawls each hit — saves the full HTML and a screenshot as evidence
+1. Hashes the input image (SHA-256), which becomes the root ID
+2. Searches for the image across sources:
+   - Google Vision and Google Lens (via SerpAPI): true reverse image search
+   - Twitter/X, Instagram, Facebook, TikTok and Reddit (via Apify): keyword searches, not image searches
+   - Results are de-duplicated and capped at 100 hits, with reserved slots per social platform
+3. Crawls each hit with Playwright, saving the full HTML and a screenshot as evidence
 4. Builds a cascade record: a JSON tree linking parent→child instances where a defensible propagation link exists
 5. Runs a relevance filter on each crawled page using:
    - HTML text extraction (BeautifulSoup)
    - OCR on the screenshot (Tesseract)
    - Visual perceptual hash comparison (pHash) against the input image
 6. Validates the cascade record against the schema expected by `graph_builder.py`
+7. Enriches each item with geolocation (domain table, TLD fallback, then ip-api lookup)
 
 ---
 
@@ -34,9 +38,12 @@ The page is `docs/index.html` (a copy of `visualiser.html` with the example butt
 
 ### 1. Install Python dependencies
 
+A virtual environment is recommended:
+
 ```
+python -m venv .venv
+.venv\Scripts\Activate.ps1        # Windows PowerShell
 pip install -r requirements.txt
-pip install imagehash
 ```
 
 ### 2. Install Tesseract (for OCR)
@@ -53,15 +60,19 @@ playwright install chromium
 
 ### 4. Configure API keys
 
-Copy `.env.example` to `.env` and fill in your keys:
+Copy `.env.example` to `.env` and fill in your keys. A source with no key is skipped, so you can start with just one.
 
 ```
 SERPAPI_KEY=your_serpapi_key
 IMGBB_API_KEY=your_imgbb_key
+GOOGLE_VISION_KEY=your_google_vision_key
+APIFY_TOKEN=your_apify_token
 ```
 
-- **SerpAPI** — free trial at serpapi.com (100 searches). Powers Google Lens reverse image search.
-- **imgbb** — free at imgbb.com/api. Used to host the input image temporarily so SerpAPI can access it.
+- **SerpAPI**: free trial at serpapi.com (100 searches). Powers Google Lens reverse image search.
+- **imgbb**: free at imgbb.com/api. Hosts the input image temporarily so SerpAPI can access it.
+- **Google Vision**: Google Cloud API key for web detection.
+- **Apify**: token from apify.com. Powers the Twitter/X, Instagram, Facebook, TikTok and Reddit searches.
 
 ### 5. Verify setup
 
@@ -83,7 +94,8 @@ python src/main.py --image path/to/image.jpg --case-id case_001 --keywords trump
 |---|---|---|
 | `--image` | Yes | Path to the input image (JPG, PNG, AVIF, etc.) |
 | `--case-id` | Yes | Unique identifier for this run (e.g. `case_001`) |
-| `--keywords` | No | Space-separated terms for text relevance filtering |
+| `--keywords` | No | Space-separated terms for relevance filtering. Also used as the query for the social searches (default `misinformation`) |
+| `--since` / `--until` | No | `YYYY-MM-DD` date window, applied to Twitter/X and Reddit only. `--since` alone searches the 14 days after it, to surface the earliest posts |
 | `--demo` | No | Print a formatted report in the terminal |
 | `--cases-dir` | No | Base output directory (default: `cases/`) |
 
@@ -170,20 +182,22 @@ cases/
 ## File Structure
 
 ```
-apmm_retrieval/
-├── .env                    ← API keys (never commit)
-├── .gitignore
+├── .env.example            ← template for API keys
 ├── requirements.txt
-├── test_local.py           ← run this first to verify setup
+├── test_local.py           ← offline sanity tests (no keys or network)
+├── visualiser.html         ← standalone report viewer (drop in a cascade.json)
+├── docs/                   ← GitHub Pages live example
+├── Dockerfile / docker-compose.yml
 │
 └── src/
     ├── main.py             ← pipeline entrypoint
-    ├── retrieval.py        ← reverse image search (Google Lens)
+    ├── retrieval.py        ← Google Vision/Lens + Apify social searches
     ├── crawler.py          ← Playwright page crawling + snapshots
     ├── cascade.py          ← builds the cascade JSON
-    ├── validator.py        ← validates cascade before output
     ├── relevance_filter.py ← text relevance scoring (HTML + OCR)
     ├── image_matcher.py    ← perceptual hash image comparison
+    ├── validator.py        ← validates cascade before output
+    ├── geo_enricher.py     ← per-item geolocation
     └── utils.py            ← SHA-256, logging, path helpers
 ```
 
@@ -191,32 +205,30 @@ apmm_retrieval/
 
 ## Source Coverage and Limitations
 
-### Current — Google Lens (SerpAPI)
+### Active sources
 
-The only active search source. Returns pages across the open web where the image appears — news sites, blogs, social media posts that are publicly indexed.
+| Source | Via | Type |
+|---|---|---|
+| Google Vision | Google Cloud API | Reverse image search |
+| Google Lens | SerpAPI (+ imgbb hosting) | Reverse image search |
+| Twitter / X | Apify (`apidojo/tweet-scraper`) | Keyword search |
+| Instagram, Facebook, TikTok, Reddit | Apify | Keyword search |
 
-**Free trial:** 100 searches. After that, ~$50/month for 5,000 searches.
+**The social searches are not reverse image search.** They query by text (the `--keywords`), so they surface posts about the topic, and the pHash check on each crawled page then tells you whether the image itself is there. Google results win when a URL appears in both. Apify and SerpAPI usage is billed per run.
 
 ### Sources Evaluated and Rejected
 
 | Source | Reason rejected |
 |---|---|
-| **4chan** | No reverse image matching — returns random recent posts regardless of image content. Results were completely unrelated to input images. |
-| **Reddit** | Now requires moderator status to access the API. Not available for research use without special approval. |
-| **Zenserp** | Google Image Search by filename/keyword rather than true reverse image search. Results were poor quality and largely unrelated. |
+| **4chan** | No reverse image matching. Returns random recent posts regardless of image content. |
+| **Zenserp** | Google Image Search by filename/keyword rather than true reverse image search. Results were poor quality. |
+| **Reddit (official API)** | Requires moderator status / special approval. Reddit is covered through Apify instead. |
 
-### Gaps — Social Media Propagation
+### Gaps
 
-The biggest limitation of the current pipeline is social media coverage. Images often spread primarily through closed or semi-closed platforms before appearing in indexed news articles.
-
-| Platform | Status | Cost to fix |
-|---|---|---|
-| **Twitter / X** | API configured but not active — token not set | $100/month (Basic API) |
-| **Facebook / Instagram** | Crawled via Playwright (public posts only) | Meta Content Library requires academic approval |
-| **TikTok** | Not implemented | Research API requires application and approval |
-| **WhatsApp / Telegram** | Not possible | No public API for image search |
-
-To enable Twitter/X search: obtain a Bearer Token from developer.twitter.com and add `TWITTER_BEARER_TOKEN=your_token` to `.env`. The `search_twitter()` function in `retrieval.py` is already implemented and will activate automatically.
+- **WhatsApp / Telegram / closed groups:** not possible, no public API for image search.
+- **Social coverage depends on keywords.** Choose keywords that match how the image is discussed.
+- **Private or login-walled posts** can't be crawled.
 
 ### Relevance Filtering Limitations
 
