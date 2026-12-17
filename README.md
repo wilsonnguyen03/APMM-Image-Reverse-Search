@@ -26,7 +26,21 @@ Part of the **TruthLens** capstone project. Takes an input image and produces a 
 
 **[Open the interactive example](https://wilsonnguyen03.github.io/APMM-Image-Reverse-Search/)** and click *Try the example*.
 
-It is the report for a real run (`--keywords trump AI generated`): a timeline of when the image appeared, a map of where, a per-platform breakdown, every page found, and the propagation tree. You can also drop in your own `cascade.json`. Everything stays in your browser.
+### Input image
+
+The example crawls this image, an AI-generated illustration of Donald Trump in a Christ-like pose healing a sick man:
+
+<img src="docs/example-input.png" alt="Example input image" width="260">
+
+```
+python src/main.py --image cases\trumpaipost.png --case-id example_001 --keywords trump AI generated --demo
+```
+
+(SHA-256 `bbac3f9a…035c305`, the root of the propagation tree.)
+
+### Output
+
+The report for that run (`--keywords trump AI generated`): a timeline of when the image appeared, a map of where, a per-platform breakdown, every page found, and the propagation tree. You can also drop in your own `cascade.json`. Everything stays in your browser.
 
 ![Example report](docs/screenshot.png)
 
