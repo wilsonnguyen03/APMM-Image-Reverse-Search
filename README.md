@@ -18,6 +18,18 @@ Part of the **TruthLens** capstone project. Takes an input image and produces a 
 
 ---
 
+## Live Example
+
+**[Open the interactive example](https://wilsonnguyen03.github.io/APMM-Image-Reverse-Search/)** and click *Try the example*.
+
+It is the report for a real run (`--keywords trump AI generated`): a timeline of when the image appeared, a map of where, a per-platform breakdown, every page found, and the propagation tree. You can also drop in your own `cascade.json`. Everything stays in your browser.
+
+![Example report](docs/screenshot.png)
+
+The page is `docs/index.html` (a copy of `visualiser.html` with the example button) served by GitHub Pages.
+
+---
+
 ## Setup
 
 ### 1. Install Python dependencies
