@@ -42,7 +42,7 @@ python src/main.py --image cases\trumpaipost.png --case-id example_001 --keyword
 
 The report for that run (`--keywords trump AI generated`): a timeline of when the image appeared, a map of where, a per-platform breakdown, every page found, and the propagation tree. You can also drop in your own `cascade.json`. Everything stays in your browser.
 
-![Example report](docs/screenshot.png)
+![Example report](docs/ss.png)
 
 The page is `docs/index.html` (a copy of `visualiser.html` with the example button) served by GitHub Pages.
 
